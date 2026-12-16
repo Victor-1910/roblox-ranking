@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Top Jogos do Roblox</title>
+<style>
+body{font-family:sans-serif;background:#0b0d10;color:#eee;margin:auto;padding:16px;max-width:700px}
+h1{font-size:22px}
+.g{display:flex;gap:12px;align-items:center;background:#161a20;border-radius:10px;padding:10px;margin:8px 0}
+.n{font-weight:bold;width:28px;color:#8ab4ff}
+.g a{color:#fff;text-decoration:none;flex:1}
+small{color:#9aa}
+</style>
+</head>
+<body>
+<h1>🎮 Jogos mais jogados do Roblox</h1>
+<small id="up">Carregando...</small>
+<div id="lista"></div>
+<script>
+const e=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+fetch('data.json').then(r=>r.json()).then(d=>{
+ document.getElementById('up').textContent='Atualizado em '+d.atualizado;
+ document.getElementById('lista').innerHTML=d.jogos.map((j,i)=>
+  `<div class="g"><span class="n">${i+1}</span><a href="${e(j.link)}">${e(j.nome)}</a><small>${Number(j.jogadores).toLocaleString('pt-BR')} jogando</small></div>`).join('');
+}).catch(()=>{document.getElementById('up').textContent='Sem dados ainda.'});
+</script>
+</body>
+</html>
