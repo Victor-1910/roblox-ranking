@@ -1,18 +1,28 @@
 import json, uuid, datetime, re, time
 import urllib.request, urllib.parse
+import xml.etree.ElementTree as ET
 
-MAX = 800
+MAX = 1000
 TERMOS = ["zombie", "horror", "anime", "obby", "tycoon", "simulator", "racing", "fighting", "rpg",
           "survival", "shooter", "roleplay", "fishing", "pet", "tower defense", "soccer", "basketball",
           "cooking", "building", "sandbox", "escape", "parkour", "clicker", "driving", "police", "school",
           "hospital", "war", "space", "dragon", "pirate", "ninja", "superhero", "dance", "music", "puzzle",
-          "story", "mystery", "farm", "city"]
+          "story", "mystery", "farm", "city", "battle royale", "hide and seek", "sword", "magic", "fashion",
+          "pizza", "airplane", "truck", "gun", "boss", "kingdom", "sports", "football", "tennis", "mining",
+          "lumber", "cube", "glitch", "chaos", "speed"]
+HOJE = datetime.datetime.now(datetime.timezone.utc)
 
 
-def get(url):
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return json.load(r)
+def get(url, tentativas=3):
+    for k in range(tentativas):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return json.load(r)
+        except Exception as e:
+            if k == tentativas - 1:
+                raise
+            time.sleep(1.5 * (k + 1))
 
 
 def tentar(url, padrao):
@@ -36,6 +46,14 @@ def achar_ids(o, acc):
             achar_ids(v, acc)
     return acc
 
+
+# dados da rodada anterior, pra mostrar tendencia e jogos novos
+antigo = {}
+try:
+    with open("data.json", encoding="utf-8") as f:
+        antigo = {j["id"]: j for j in json.load(f).get("jogos", [])}
+except Exception:
+    pass
 
 sid = str(uuid.uuid4())
 ordem, tags = [], {}
@@ -96,6 +114,13 @@ def codigos(desc):
     achados = []
     linhas = desc.replace("\r", "").split("\n")
     for k, l in enumerate(linhas):
+        m = re.match(r"(?i)^\W*(?:active |new |working |free )?codes?\s*[:\-]\s*(\S.{0,120})$", l)
+        if m:
+            for tk in re.split(r"[,;/|]\s*|\s{2,}", m.group(1)):
+                tk = tk.strip()
+                if re.fullmatch(r"[A-Za-z0-9_!]{3,30}", tk):
+                    achados.append(tk)
+            continue
         t = re.sub(r"^[^A-Za-z0-9]+|[^A-Za-z0-9]+$", "", l)
         if not re.fullmatch(r"(?i)(active |new |working |free )?codes?", t):
             continue
@@ -105,7 +130,25 @@ def codigos(desc):
             if not m:
                 break
             achados.append(m.group(1))
-    return achados[:10]
+    return list(dict.fromkeys(achados))[:10]
+
+
+def noticias():
+    try:
+        req = urllib.request.Request("https://devforum.roblox.com/c/updates/announcements/36.rss",
+                                     headers={"User-Agent": "Mozilla/5.0"})
+        raiz = ET.fromstring(urllib.request.urlopen(req, timeout=30).read())
+        itens = []
+        for it in raiz.iter("item"):
+            t = (it.findtext("title") or "").strip()
+            l = (it.findtext("link") or "").strip()
+            d = (it.findtext("pubDate") or "")[5:16]
+            if t and l.startswith("https://devforum.roblox.com/"):
+                itens.append({"t": t[:140], "l": l, "d": d})
+        return itens[:8]
+    except Exception as e:
+        print("Noticias falharam:", e)
+        return []
 
 
 jogos, usados = [], set()
@@ -118,12 +161,19 @@ for rank, uid in enumerate(por_jogadores):
     v = votos.get(uid, {})
     up, down = v.get("upVotes", 0), v.get("downVotes", 0)
     desc = x.get("description") or ""
+    jog = x.get("playing", 0)
+    a = antigo.get(uid)
+    primeiro = (a or {}).get("primeiro") or HOJE.strftime("%Y-%m-%d")
+    dias = (HOJE.date() - datetime.date.fromisoformat(primeiro)).days
+    variacao = 0
+    if a and a.get("jogadores"):
+        variacao = round(100 * (jog - a["jogadores"]) / a["jogadores"])
     jogos.append({
         "id": uid,
         "slug": s,
         "nome": limpo or x["name"],
         "descricao": desc[:600 if rank < 100 else 300],
-        "jogadores": x.get("playing", 0),
+        "jogadores": jog,
         "visitas": x.get("visits", 0),
         "favoritos": x.get("favoritedCount", 0),
         "genero": x.get("genre", ""),
@@ -133,9 +183,19 @@ for rank, uid in enumerate(por_jogadores):
         "link": "https://www.roblox.com/games/%s" % x["rootPlaceId"],
         "tags": sorted(tags.get(uid, [])),
         "codigos": codigos(desc),
+        "primeiro": primeiro,
+        "novo": bool(antigo) and dias < 3,
+        "variacao": variacao,
     })
 
-agora = datetime.datetime.now(datetime.timezone.utc).strftime("%d/%m/%Y %H:%M UTC")
+agora = HOJE.strftime("%d/%m/%Y %H:%M UTC")
+news = noticias() or []
+if not news:
+    try:
+        with open("data.json", encoding="utf-8") as f:
+            news = json.load(f).get("noticias", [])
+    except Exception:
+        news = []
 with open("data.json", "w", encoding="utf-8") as f:
-    json.dump({"atualizado": agora, "jogos": jogos}, f, ensure_ascii=False, separators=(",", ":"))
-print("OK:", len(jogos), "jogos")
+    json.dump({"atualizado": agora, "jogos": jogos, "noticias": news}, f, ensure_ascii=False, separators=(",", ":"))
+print("OK:", len(jogos), "jogos,", len(news), "noticias,", sum(1 for j in jogos if j["codigos"]), "com codigos")
